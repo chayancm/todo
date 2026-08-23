@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#eee5d4">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="css/styles.css">
+  <title>Daily</title>
+</head>
+<body>
+  <div id="profileGate" class="profile-gate hidden">
+    <div class="profile-card">
+      <div class="brand centered"><div class="brand-icon">✓</div><span>Daily</span></div>
+      <p class="eyebrow">YOUR SPACE</p>
+      <h1>What's your name?</h1>
+      <p class="muted">Your name keeps your tasks separate from other people using this app.</p>
+      <form id="profileForm">
+        <input id="nameInput" maxlength="40" autocomplete="name" placeholder="e.g. Chayan" required>
+        <button type="submit">Continue</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="app" class="app hidden">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-icon">✓</div><span>Daily</span></div>
+      <nav>
+        <button class="nav-item active" data-tab="today"><span>☀</span><span>Today</span></button>
+        <button class="nav-item" data-tab="insights"><span>◔</span><span>Insights</span></button>
+        <button class="nav-item" data-tab="history"><span>▣</span><span>History</span></button>
+      </nav>
+      <div class="sidebar-footer">
+        <button class="user-chip" id="userButton" type="button">👤 <span id="userName"></span></button>
+        <button class="sync-button" id="syncButton" type="button">↻ Sync</button>
+        <span class="sync-status" id="syncStatus">Local</span>
+      </div>
+    </aside>
+
+    <main class="content">
+      <header class="topbar">
+        <div>
+          <p class="date" id="dateLabel"></p>
+          <h1 id="pageTitle">Today</h1>
+        </div>
+        <div class="streak">🔥 <span id="streak">0</span> day streak</div>
+      </header>
+
+      <section id="todayTab" class="tab">
+        <div id="dateContext" class="date-context hidden">
+          <button id="backToday" type="button">← Today</button>
+          <span id="viewingDate"></span>
+        </div>
+
+        <div class="hero">
+          <div>
+            <p id="progressLabel">Today's progress</p>
+            <div class="progress-count"><span id="doneCount">0</span><small>/</small><span id="taskCount">0</span></div>
+          </div>
+          <div class="progress-ring" id="progressRing"><span id="progressPercent">0%</span></div>
+        </div>
+
+        <div class="section-header">
+          <h2 id="taskHeading">Tasks</h2>
+          <button id="addTaskButton" type="button">+ Add task</button>
+        </div>
+
+        <div id="taskList"></div>
+
+        <form class="add-form hidden" id="addForm">
+          <input id="taskInput" type="text" maxlength="100" placeholder="e.g. LeetCode" autocomplete="off">
+          <button class="schedule-toggle" id="scheduleToggle" type="button" aria-expanded="false">+ Schedule</button>
+
+          <div class="schedule-options hidden" id="scheduleOptions">
+            <div class="field">
+              <label for="taskDate">Date</label>
+              <input id="taskDate" type="date">
+            </div>
+            <div class="field">
+              <label for="taskTime">Time <span>optional</span></label>
+              <input id="taskTime" type="time">
+            </div>
+            <p class="schedule-help">Scheduled tasks are one-time. Past dates and times aren't allowed.</p>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit">Add task</button>
+            <button class="secondary" id="cancelTask" type="button">Cancel</button>
+          </div>
+        </form>
+
+        <div class="note-card">
+          <span id="noteLabel">TODAY'S NOTE</span>
+          <p id="todayNote"></p>
+        </div>
+      </section>
+
+      <section id="insightsTab" class="tab hidden">
+        <div class="stats-grid">
+          <div class="stat"><span>7-day completion</span><strong id="weekRate">0%</strong></div>
+          <div class="stat"><span>Average / day</span><strong id="average">0</strong></div>
+          <div class="stat"><span>Best day</span><strong id="bestDay">—</strong></div>
+          <div class="stat"><span>Daily tasks</span><strong id="taskTotal">0</strong></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><h2>Task performance</h2><span>Last 7 days</span></div>
+          <div id="performance"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><h2>Patterns</h2></div>
+          <div id="patterns"></div>
+        </div>
+      </section>
+
+      <section id="historyTab" class="tab hidden">
+        <div class="panel">
+          <div class="panel-header"><h2>History</h2><span>Tap a day to open it</span></div>
+          <div id="history"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <nav class="mobile-nav hidden" id="mobileNav">
+    <button class="nav-item active" data-tab="today"><span>☀</span><small>Today</small></button>
+    <button class="nav-item" data-tab="insights"><span>◔</span><small>Insights</small></button>
+    <button class="nav-item" data-tab="history"><span>▣</span><small>History</small></button>
+  </nav>
+
+  <div id="userSheet" class="modal hidden">
+    <div class="modal-card">
+      <div class="panel-header"><h2>Users</h2><button id="closeUserSheet" class="icon-button">×</button></div>
+      <div id="userList"></div>
+      <button id="addUserButton" class="full-button" type="button">+ Add another user</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

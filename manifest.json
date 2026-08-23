@@ -1,0 +1,9 @@
+{
+  "name": "Daily",
+  "short_name": "Daily",
+  "description": "A local-first daily productivity tracker",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#fbfaf7",
+  "theme_color": "#eee5d4"
+}
