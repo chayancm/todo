@@ -2,7 +2,7 @@
  * Put the deployed Apps Script /exec URL here.
  */
 export const APPS_SCRIPT_URL =
-  "https://script.google.com/macros/s/AKfycbzYqUA_Ug0jKpNw0clkRNpm7nZ0_1GmSVMqGlbe3AjnsN3IBgF8MVS-z3Tnblq13VkRVQ/exec";
+  "https://script.google.com/macros/s/AKfycbxAuFC-jKZ2zkMzz12cilHtWUHSxUi0fhSOH_NgIOajxN4QWoY5ZOi5yoG8yd9ztnF-cw/exec";
 
 function hasUrl() {
   return APPS_SCRIPT_URL && !APPS_SCRIPT_URL.includes("PASTE_YOUR");
