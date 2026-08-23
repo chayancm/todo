@@ -121,11 +121,29 @@
     </main>
   </div>
 
-  <nav class="mobile-nav hidden" id="mobileNav">
-    <button class="nav-item active" data-tab="today"><span>☀</span><small>Today</small></button>
-    <button class="nav-item" data-tab="insights"><span>◔</span><small>Insights</small></button>
-    <button class="nav-item" data-tab="history"><span>▣</span><small>History</small></button>
-  </nav>
+<nav class="mobile-nav hidden" id="mobileNav">
+  <button class="nav-item active" data-tab="today">
+    <span>☀</span>
+    <small>Today</small>
+  </button>
+
+  <button class="nav-item" data-tab="insights">
+    <span>◔</span>
+    <small>Insights</small>
+  </button>
+
+  <button class="nav-item" data-tab="history">
+    <span>▣</span>
+    <small>History</small>
+  </button>
+
+  <div class="mobile-sync">
+    <button class="sync-button" id="mobileSyncButton" type="button">
+      ↻ Sync
+    </button>
+    <span class="sync-status" id="mobileSyncStatus">Local</span>
+  </div>
+</nav>
 
   <div id="userSheet" class="modal hidden">
     <div class="modal-card">
