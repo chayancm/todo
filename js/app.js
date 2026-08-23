@@ -11,8 +11,14 @@ let viewedDate = todayKey();
 let activeTab = "today";
 let syncTimer = null;
 
-const status = (text) =>
-  (document.getElementById("syncStatus").textContent = text);
+const status = (text) => {
+  const desktop = document.getElementById("syncStatus");
+  const mobile = document.getElementById("mobileSyncStatus");
+
+  if (desktop) desktop.textContent = text;
+  if (mobile) mobile.textContent = text;
+};
+
 const toast = (message) => {
   const t = document.getElementById("toast");
   t.textContent = message;
@@ -29,64 +35,105 @@ function showApp() {
 
 function save() {
   saveCurrentUser(user);
+
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => pushUser(user, status), 900);
+
+  status("Saving...");
+
+  syncTimer = setTimeout(() => {
+    pushUser(user, () => {
+      status("Synced");
+    });
+  }, 900);
 }
 
 function renderAll() {
   showApp();
+
   document.getElementById("dateLabel").textContent =
     viewedDate === todayKey()
       ? formatDate(viewedDate)
       : `Viewing ${formatDate(viewedDate)}`;
+
   document.getElementById("streak").textContent = getStreak();
 
-  if (activeTab === "today") renderDay(user, viewedDate, { save });
-  if (activeTab === "history") renderHistory(user, openDate);
-  if (activeTab === "insights") renderInsights(user);
+  if (activeTab === "today") {
+    renderDay(user, viewedDate, { save });
+  }
+
+  if (activeTab === "history") {
+    renderHistory(user, openDate);
+  }
+
+  if (activeTab === "insights") {
+    renderInsights(user);
+  }
 }
 
 function getStreak() {
   let streak = 0;
+
   for (let i = 0; i < 365; i++) {
     const d = new Date();
     d.setDate(d.getDate() - i);
+
     const key = d.toISOString().slice(0, 10);
+
     const tasks = user.tasks.filter(
       (t) =>
         t.active !== false &&
         (t.scheduleType !== "scheduled" || t.scheduledDate === key),
     );
+
     const day = user.days[key] || {};
-    if (tasks.length && tasks.every((t) => day[t.id])) streak++;
-    else if (i > 0) break;
+
+    if (tasks.length && tasks.every((t) => day[t.id])) {
+      streak++;
+    } else if (i > 0) {
+      break;
+    }
   }
+
   return streak;
 }
 
 function switchTab(tab) {
   activeTab = tab;
+
   document.querySelectorAll(".tab").forEach((s) => s.classList.add("hidden"));
+
   document.getElementById(`${tab}Tab`).classList.remove("hidden");
+
   document
     .querySelectorAll("[data-tab]")
     .forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
+
   document.getElementById("pageTitle").textContent =
     tab[0].toUpperCase() + tab.slice(1);
+
   renderAll();
 }
 
 function openDate(date) {
   viewedDate = date;
   activeTab = "today";
+
   document.querySelectorAll(".tab").forEach((s) => s.classList.add("hidden"));
+
   document.getElementById("todayTab").classList.remove("hidden");
+
   document
     .querySelectorAll("[data-tab]")
     .forEach((b) => b.classList.toggle("active", b.dataset.tab === "today"));
+
   document.getElementById("pageTitle").textContent = "Today";
+
   renderAll();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+
+  window.scrollTo({
+    top: 0,
+    behavior: "smooth",
+  });
 }
 
 function resetUser(nextUser) {
@@ -98,7 +145,9 @@ function resetUser(nextUser) {
 
 function addTask(e) {
   e.preventDefault();
+
   const title = document.getElementById("taskInput").value.trim();
+
   if (!title) return;
 
   const scheduled = !document
@@ -107,11 +156,14 @@ function addTask(e) {
 
   if (scheduled) {
     const date = document.getElementById("taskDate").value;
+
     const time = document.getElementById("taskTime").value;
+
     if (!date || date < todayKey()) {
       toast("Choose today or a future date");
       return;
     }
+
     if (
       date === todayKey() &&
       time &&
@@ -125,43 +177,96 @@ function addTask(e) {
       id: crypto.randomUUID
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random()}`,
+
       title,
+
       active: true,
+
       scheduleType: "scheduled",
+
       scheduledDate: date,
+
       scheduledTime: time || null,
+
       createdAt: new Date().toISOString(),
     });
+
     toast(time ? "Timed task added" : "Future task added");
   } else {
     user.tasks.push({
       id: crypto.randomUUID
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random()}`,
+
       title,
+
       active: true,
+
       scheduleType: "daily",
+
       scheduledDate: null,
+
       scheduledTime: null,
+
       createdAt: new Date().toISOString(),
     });
+
     toast("Daily task added");
   }
 
   save();
+
   closeAddForm();
+
   renderAll();
 }
 
 function closeAddForm() {
   const form = document.getElementById("addForm");
+
   form.reset();
+
   form.classList.add("hidden");
+
   document.getElementById("scheduleOptions").classList.add("hidden");
+
   document.getElementById("scheduleToggle").textContent = "+ Schedule";
+
   document
     .getElementById("scheduleToggle")
     .setAttribute("aria-expanded", "false");
+}
+
+function syncNow() {
+  if (!user) return;
+
+  status("Syncing...");
+
+  pushUser(user, () => {
+    status("Synced");
+    toast("Saved to Google Sheets");
+  });
+
+  setTimeout(() => {
+    pullUser(user, status, (data) => {
+      if (!data || !data.user) {
+        status("Offline");
+        return;
+      }
+
+      user.tasks = data.tasks || [];
+
+      user.days = data.days || {};
+
+      saveCurrentUser(user);
+
+      status("Synced");
+
+      renderAll();
+
+      toast("Synced");
+    });
+  }, 700);
 }
 
 function initEvents() {
@@ -177,60 +282,79 @@ function initEvents() {
 
   document.getElementById("addTaskButton").onclick = () =>
     document.getElementById("addForm").classList.remove("hidden");
+
   document.getElementById("cancelTask").onclick = closeAddForm;
+
   document.getElementById("addForm").onsubmit = addTask;
+
   document.getElementById("scheduleToggle").onclick = () => {
     const options = document.getElementById("scheduleOptions");
+
     const open = options.classList.contains("hidden");
+
     options.classList.toggle("hidden", !open);
+
     document.getElementById("scheduleToggle").textContent = open
       ? "− Scheduled task"
       : "+ Schedule";
+
     document
       .getElementById("scheduleToggle")
       .setAttribute("aria-expanded", String(open));
+
     if (open) {
       document.getElementById("taskDate").value = todayKey();
+
       document.getElementById("taskDate").min = todayKey();
     }
   };
 
   document.getElementById("backToday").onclick = () => openDate(todayKey());
 
-  document.getElementById("syncButton").onclick = () => {
-    pushUser(user, status, () => toast("Saved to Google Sheets"));
-    setTimeout(
-      () =>
-        pullUser(user, status, (data) => {
-          user.tasks = data.tasks || [];
-          user.days = data.days || {};
-          saveCurrentUser(user);
-          renderAll();
-          toast("Synced");
-        }),
-      700,
-    );
-  };
+  /*
+   * Both desktop and mobile
+   * buttons use the SAME sync function.
+   */
+
+  document.getElementById("syncButton").onclick = syncNow;
+
+  document.getElementById("mobileSyncButton").onclick = syncNow;
 }
 
 function start(nextUser) {
   user = nextUser;
 
   showApp();
+
   setupUserUI(resetUser);
+
   initEvents();
 
-  // Show local data immediately
+  /*
+   * Show local data immediately.
+   */
+
   renderAll();
 
-  // Then silently fetch cloud data
+  /*
+   * Then silently fetch cloud data.
+   */
+
+  status("Syncing...");
+
   pullUser(user, status, (data) => {
-    if (!data || !data.user) return;
+    if (!data || !data.user) {
+      status("Local");
+      return;
+    }
 
     user.tasks = data.tasks || [];
+
     user.days = data.days || {};
 
     saveCurrentUser(user);
+
+    status("Synced");
 
     renderAll();
   });
