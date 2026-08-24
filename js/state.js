@@ -33,5 +33,19 @@ export function createUser(name) {
     tasks: [],
     days: {},
     createdAt: new Date().toISOString(),
+    // Local-change and last-confirmed-sync timestamps. syncedAt === null
+    // means "never synced". A user is "ahead of the server" whenever
+    // updatedAt is newer than syncedAt.
+    updatedAt: new Date().toISOString(),
+    syncedAt: null,
   };
+}
+
+export function markChanged(user) {
+  user.updatedAt = new Date().toISOString();
+}
+
+export function isAheadOfServer(user) {
+  if (!user.syncedAt) return true;
+  return new Date(user.updatedAt).getTime() > new Date(user.syncedAt).getTime();
 }

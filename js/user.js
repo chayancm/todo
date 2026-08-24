@@ -1,5 +1,6 @@
 import { createUser, normalizeUserName } from "./state.js";
 import { getProfiles, getCurrentUser, addUser, switchUser } from "./storage.js";
+import { escapeHTML } from "./utils.js";
 
 export function initUser(onUserReady) {
   const currentUser = getCurrentUser();
@@ -78,7 +79,7 @@ export function openUserPicker(onUserReady) {
     }`;
 
     row.innerHTML = `
-      <span>👤 ${user.name}</span>
+      <span>👤 ${escapeHTML(user.name)}</span>
       <button type="button">Open</button>
     `;
 

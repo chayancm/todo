@@ -32,8 +32,14 @@
       </nav>
       <div class="sidebar-footer">
         <button class="user-chip" id="userButton" type="button">👤 <span id="userName"></span></button>
+        <button class="sync-button" id="archiveButton" type="button">🗄 Archive (<span id="archiveCount">0</span>)</button>
+        <div class="export-row">
+          <button class="sync-button" id="exportJson" type="button">⭳ JSON</button>
+          <button class="sync-button" id="exportCsv" type="button">⭳ CSV</button>
+        </div>
         <button class="sync-button" id="syncButton" type="button">↻ Sync</button>
-        <span class="sync-status" id="syncStatus">Local</span>
+        <span class="sync-info"><span class="sync-dot dot-idle" id="syncDot"></span><span class="sync-status" id="syncStatus">Local</span></span>
+        <span class="sync-meta" id="syncMeta">Never synced</span>
       </div>
     </aside>
 
@@ -69,9 +75,35 @@
 
         <form class="add-form hidden" id="addForm">
           <input id="taskInput" type="text" maxlength="100" placeholder="e.g. LeetCode" autocomplete="off">
-          <button class="schedule-toggle" id="scheduleToggle" type="button" aria-expanded="false">+ Schedule</button>
+          <input id="taskCategory" type="text" maxlength="30" placeholder="Category (optional) — e.g. Health" autocomplete="off" list="categorySuggestions">
+          <datalist id="categorySuggestions">
+            <option value="Health"></option>
+            <option value="Work"></option>
+            <option value="Study"></option>
+            <option value="Home"></option>
+            <option value="Personal"></option>
+          </datalist>
 
-          <div class="schedule-options hidden" id="scheduleOptions">
+          <div class="mode-row">
+            <label><input type="radio" name="scheduleMode" value="daily" checked> Every day</label>
+            <label><input type="radio" name="scheduleMode" value="weekly"> Certain days</label>
+            <label><input type="radio" name="scheduleMode" value="scheduled"> One-time</label>
+          </div>
+
+          <div class="schedule-options hidden" id="weeklyFields">
+            <div class="weekday-picker">
+              <label><input type="checkbox" data-weekday="1"><span>Mon</span></label>
+              <label><input type="checkbox" data-weekday="2"><span>Tue</span></label>
+              <label><input type="checkbox" data-weekday="3"><span>Wed</span></label>
+              <label><input type="checkbox" data-weekday="4"><span>Thu</span></label>
+              <label><input type="checkbox" data-weekday="5"><span>Fri</span></label>
+              <label><input type="checkbox" data-weekday="6"><span>Sat</span></label>
+              <label><input type="checkbox" data-weekday="0"><span>Sun</span></label>
+            </div>
+            <p class="schedule-help">The task only appears — and only counts — on the days you pick.</p>
+          </div>
+
+          <div class="schedule-options hidden" id="scheduledFields">
             <div class="field">
               <label for="taskDate">Date</label>
               <input id="taskDate" type="date">
@@ -80,7 +112,7 @@
               <label for="taskTime">Time <span>optional</span></label>
               <input id="taskTime" type="time">
             </div>
-            <p class="schedule-help">Scheduled tasks are one-time. Past dates and times aren't allowed.</p>
+            <p class="schedule-help">One-time tasks can't be set in the past.</p>
           </div>
 
           <div class="form-actions">
@@ -101,10 +133,48 @@
           <div class="stat"><span>Average / day</span><strong id="average">0</strong></div>
           <div class="stat"><span>Best day</span><strong id="bestDay">—</strong></div>
           <div class="stat"><span>Daily tasks</span><strong id="taskTotal">0</strong></div>
+          <div class="stat"><span>Current streak</span><strong id="currentStreak">0</strong></div>
+          <div class="stat"><span>Longest streak</span><strong id="longestStreak">0</strong></div>
+          <div class="stat"><span>Perfect days (30d)</span><strong id="perfectDays">0</strong></div>
+          <div class="stat"><span>vs last week</span><strong id="weekDelta">—</strong></div>
+          <div class="stat"><span>Avg finish time</span><strong id="avgFinishTime">—</strong></div>
         </div>
         <div class="panel">
           <div class="panel-header"><h2>Task performance</h2><span>Last 7 days</span></div>
           <div id="performance"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><h2>Consistency</h2><span>30 vs 90 days</span></div>
+          <div id="consistency"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><h2>Rolling 7-day average</h2><span>Last 14 days</span></div>
+          <div id="rollingChart"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><h2>Weekday performance</h2><span>Last 12 weeks</span></div>
+          <div id="weekdayChart"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><h2>Monthly trend</h2><span>Last 6 months</span></div>
+          <div id="monthlyChart"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><h2>Categories</h2><span>Last 30 days</span></div>
+          <div id="categoryChart"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><h2>Time of day</h2><span>Last 90 days</span></div>
+          <div id="timeOfDay"></div>
+          <p class="muted-note" id="velocityNote"></p>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><h2>Streak history</h2><span>Longest runs</span></div>
+          <div id="streakHistory"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><h2>Going stale</h2><span>Not done in 14+ days</span></div>
+          <div id="staleTasks"></div>
         </div>
         <div class="panel">
           <div class="panel-header"><h2>Patterns</h2></div>
@@ -113,6 +183,25 @@
       </section>
 
       <section id="historyTab" class="tab hidden">
+        <div class="panel" id="calendarPanel">
+          <div class="panel-header">
+            <h2 id="calendarTitle">Month</h2>
+            <div class="calendar-nav">
+              <button id="calPrev" type="button" class="icon-button" aria-label="Previous month">‹</button>
+              <button id="calNext" type="button" class="icon-button" aria-label="Next month">›</button>
+            </div>
+          </div>
+          <div class="calendar-grid" id="calendarGrid"></div>
+          <div class="calendar-legend">
+            <span>Less</span>
+            <span class="legend-swatch l0"></span>
+            <span class="legend-swatch l1"></span>
+            <span class="legend-swatch l2"></span>
+            <span class="legend-swatch l3"></span>
+            <span class="legend-swatch l4"></span>
+            <span>More</span>
+          </div>
+        </div>
         <div class="panel">
           <div class="panel-header"><h2>History</h2><span>Tap a day to open it</span></div>
           <div id="history"></div>
@@ -141,7 +230,8 @@
     <button class="sync-button" id="mobileSyncButton" type="button">
       ↻ Sync
     </button>
-    <span class="sync-status" id="mobileSyncStatus">Local</span>
+    <span class="sync-info"><span class="sync-dot dot-idle" id="mobileSyncDot"></span><span class="sync-status" id="mobileSyncStatus">Local</span></span>
+    <span class="sync-meta" id="mobileSyncMeta">Never synced</span>
   </div>
 </nav>
 
@@ -150,6 +240,13 @@
       <div class="panel-header"><h2>Users</h2><button id="closeUserSheet" class="icon-button">×</button></div>
       <div id="userList"></div>
       <button id="addUserButton" class="full-button" type="button">+ Add another user</button>
+    </div>
+  </div>
+
+  <div id="archiveSheet" class="modal hidden">
+    <div class="modal-card">
+      <div class="panel-header"><h2>Archived tasks</h2><button id="closeArchiveSheet" class="icon-button">×</button></div>
+      <div id="archiveList"></div>
     </div>
   </div>
 

@@ -1,11 +1,12 @@
 import { todayKey, formatDate, formatTime, formatRemaining, escapeHTML, percentage } from "../utils.js";
+import { peekDay, setCompletion, tasksForDate, sortForDisplay, isDone, scheduleLabel } from "../task.js";
 
 let countdownTimer = null;
 
 export function renderDay(user, date, hooks) {
-  const day = getDay(user, date);
-  const tasks = tasksForDate(user, date);
-  const completed = tasks.filter(t => day[t.id]).length;
+  const day = peekDay(user, date);
+  const tasks = sortForDisplay(tasksForDate(user, date), day);
+  const completed = tasks.filter(t => isDone(day[t.id])).length;
   const progress = percentage(completed, tasks.length);
   const isToday = date === todayKey();
 
@@ -20,40 +21,55 @@ export function renderDay(user, date, hooks) {
   const list = document.getElementById("taskList");
 
   if (!tasks.length) {
-    list.innerHTML = `<div class="panel"><p style="color:#8b8478;margin:0">No tasks scheduled for this day.</p></div>`;
+    list.innerHTML = isToday
+      ? `<div class="empty-state">
+          <p>No tasks yet</p>
+          <span>Add your first task to start your streak.</span>
+          <button type="button" id="emptyAddTask">+ Add a task</button>
+        </div>`
+      : `<div class="empty-state"><p>Nothing scheduled</p><span>No tasks were scheduled for this day.</span></div>`;
+
+    const emptyAdd = document.getElementById("emptyAddTask");
+    if (emptyAdd) emptyAdd.onclick = () => document.getElementById("addTaskButton").click();
   } else {
     list.innerHTML = tasks.map(task => {
-      const done = !!day[task.id];
+      const done = isDone(day[task.id]);
       const target = task.scheduledDate && task.scheduledTime
         ? new Date(`${task.scheduledDate}T${task.scheduledTime}:00`) : null;
       const meta = task.scheduleType === "scheduled"
         ? `${formatDate(task.scheduledDate,{month:"short",day:"numeric"})}${task.scheduledTime ? ` · ${formatTime(task.scheduledTime)}` : ""}`
-        : "Every day";
+        : scheduleLabel(task);
 
-      return `<div class="task ${done?"done":""}" data-task="${task.id}">
+      return `<div class="task ${done?"done":""}" data-task="${escapeHTML(task.id)}">
+        <span class="drag-handle" title="Drag to reorder" aria-hidden="true">⠿</span>
         <input type="checkbox" ${done?"checked":""} aria-label="Complete task">
         <div class="task-main">
           <span class="task-title">${escapeHTML(task.title)}</span>
-          <div class="task-meta"><span>${escapeHTML(meta)}</span>${target?`<span class="countdown" data-countdown="${task.id}"></span>`:""}</div>
+          <div class="task-meta">
+            ${task.category?`<span class="tag">${escapeHTML(task.category)}</span>`:""}
+            <span>${escapeHTML(meta)}</span>
+            ${target?`<span class="countdown" data-countdown="${escapeHTML(task.id)}"></span>`:""}
+          </div>
         </div>
-        <button class="delete-task" type="button" aria-label="Delete task">×</button>
+        <button class="archive-task" type="button" aria-label="Archive task" title="Archive">🗄</button>
+        <button class="delete-task" type="button" aria-label="Delete task" title="Delete">×</button>
       </div>`;
     }).join("");
   }
 
   list.querySelectorAll(".task").forEach(el => {
     const id = el.dataset.task;
+
     el.querySelector("input").onchange = e => {
-      getDay(user,date)[id] = e.target.checked;
+      setCompletion(user, date, id, e.target.checked);
       hooks.save();
-      renderDay(user,date,hooks);
+      renderDay(user, date, hooks);
     };
-    el.querySelector(".delete-task").onclick = () => {
-      user.tasks = user.tasks.filter(t => t.id !== id);
-      Object.values(user.days).forEach(d => delete d[id]);
-      hooks.save();
-      renderDay(user,date,hooks);
-    };
+
+    el.querySelector(".delete-task").onclick = () => hooks.deleteTask(id);
+    el.querySelector(".archive-task").onclick = () => hooks.archiveTask(id);
+
+    attachDrag(el, list, user, date, hooks);
   });
 
   const note = document.getElementById("todayNote");
@@ -71,16 +87,51 @@ export function renderDay(user, date, hooks) {
   updateCountdowns(user);
 }
 
-export function getDay(user,date) {
-  if (!user.days[date]) user.days[date] = {};
-  user.tasks.forEach(t => { if (!(t.id in user.days[date])) user.days[date][t.id] = false; });
-  return user.days[date];
+/*
+ * Pointer events instead of HTML5 drag-and-drop: native DnD has no touch
+ * equivalent, so the old implementation silently did nothing on a phone.
+ * Pointer events cover mouse, touch and pen with one code path.
+ */
+function attachDrag(el, list, user, date, hooks) {
+  const handle = el.querySelector(".drag-handle");
+  if (!handle) return;
+
+  handle.onpointerdown = (down) => {
+    down.preventDefault();
+    handle.setPointerCapture(down.pointerId);
+    el.classList.add("dragging");
+
+    const move = (ev) => {
+      const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest(".task");
+      if (!under || under === el || under.parentElement !== list) return;
+
+      const rect = under.getBoundingClientRect();
+      const after = ev.clientY > rect.top + rect.height / 2;
+      list.insertBefore(el, after ? under.nextSibling : under);
+    };
+
+    const up = () => {
+      handle.releasePointerCapture(down.pointerId);
+      handle.onpointermove = null;
+      handle.onpointerup = null;
+      handle.onpointercancel = null;
+      el.classList.remove("dragging");
+
+      commitOrder(list, user);
+      hooks.save();
+      renderDay(user, date, hooks);
+    };
+
+    handle.onpointermove = move;
+    handle.onpointerup = up;
+    handle.onpointercancel = up;
+  };
 }
 
-export function tasksForDate(user,date) {
-  return user.tasks.filter(t => {
-    if (t.active === false) return false;
-    return t.scheduleType === "scheduled" ? t.scheduledDate === date : true;
+function commitOrder(list, user) {
+  Array.from(list.querySelectorAll(".task")).forEach((el, i) => {
+    const task = user.tasks.find(t => t.id === el.dataset.task);
+    if (task) task.order = i;
   });
 }
 

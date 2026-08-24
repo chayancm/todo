@@ -38,6 +38,27 @@ export function percentage(done,total) {
   return total ? Math.round(done / total * 100) : 0;
 }
 
+export function formatRelativeTime(iso) {
+  if (!iso) return "never";
+
+  const diffMs = Date.now() - new Date(iso).getTime();
+  const s = Math.floor(diffMs / 1000);
+
+  if (s < 10) return "just now";
+  if (s < 60) return `${s}s ago`;
+
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+
+  const d = Math.floor(h / 24);
+  if (d < 7) return `${d}d ago`;
+
+  return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
 export function formatRemaining(ms) {
   const s = Math.floor(ms/1000);
   const days = Math.floor(s/86400);

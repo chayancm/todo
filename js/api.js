@@ -2,20 +2,43 @@
  * Put the deployed Apps Script /exec URL here.
  */
 export const APPS_SCRIPT_URL =
-  "https://script.google.com/macros/s/AKfycbxAuFC-jKZ2zkMzz12cilHtWUHSxUi0fhSOH_NgIOajxN4QWoY5ZOi5yoG8yd9ztnF-cw/exec";
+  "https://script.google.com/macros/s/AKfycbwqcIyECzjB_fRvTtyUKXNH4nvoHKuf7K28M911tFpst-2OLIQy0Miq7knbfRrszK5QBA/exec";
 
 function hasUrl() {
   return APPS_SCRIPT_URL && !APPS_SCRIPT_URL.includes("PASTE_YOUR");
 }
 
-export function pushUser(user, setStatus, done) {
+function countDays(days) {
+  return Object.values(days || {}).reduce(
+    (sum, tasksForDay) => sum + Object.keys(tasksForDay || {}).length,
+    0,
+  );
+}
+
+/*
+ * Apps Script web apps deployed as "Anyone" don't send CORS headers, so a
+ * normal cross-origin fetch() can't read the response body for POST. The
+ * browser still delivers the request with mode:"no-cors", but the response
+ * is opaque — we only learn whether the network request itself succeeded,
+ * not whether the server actually wrote the data.
+ *
+ * To get a real confirmation, we follow every push with a read (which DOES
+ * work cross-origin, via a JSONP <script> tag) and compare what came back
+ * against what we sent.
+ */
+export function pushUser(user, { onStatus, onDone, onError } = {}) {
+  const status = onStatus || (() => {});
+
   if (!hasUrl()) {
-    setStatus("Local");
-    done?.();
+    status("Local only");
+    onDone?.({ verified: false, reason: "no-backend-configured" });
     return;
   }
 
-  setStatus("Saving…");
+  status("Sending to cloud…");
+
+  const tasksSent = user.tasks.length;
+  const daysSent = countDays(user.days);
 
   fetch(APPS_SCRIPT_URL, {
     method: "POST",
@@ -33,42 +56,104 @@ export function pushUser(user, setStatus, done) {
     }),
   })
     .then(() => {
-      setStatus("Saved");
-      setTimeout(() => setStatus("Local"), 1500);
-      done?.();
+      status("Verifying…");
+
+      readFromServer_(user.id)
+        .then((data) => {
+          if (!data.ok || !data.found) {
+            status("Sync unconfirmed");
+            onDone?.({ verified: false, reason: "not-found-after-save" });
+            return;
+          }
+
+          const verified =
+            data.tasks.length === tasksSent && countDays(data.days) === daysSent;
+
+          if (verified) {
+            status("Synced");
+            onDone?.({ verified: true, data });
+          } else {
+            status("Sync unconfirmed");
+            onDone?.({ verified: false, reason: "mismatch", data });
+          }
+        })
+        .catch(() => {
+          status("Sync unconfirmed");
+          onDone?.({ verified: false, reason: "verify-failed" });
+        });
     })
-    .catch(() => setStatus("Offline"));
+    .catch(() => {
+      status("Sync failed — offline?");
+      onError?.("network-error");
+      onDone?.({ verified: false, reason: "network-error" });
+    });
 }
 
-export function pullUser(user, setStatus, onData) {
+const READ_TIMEOUT_MS = 15000;
+
+/*
+ * If Apps Script returns an error page the <script> still loads fine, so
+ * onerror never fires and the callback never runs. Without a timer the
+ * promise would hang forever and the UI would sit on "Loading from cloud…".
+ */
+function readFromServer_(userId) {
+  return new Promise((resolve, reject) => {
+    const callback = `daily_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+
+    let timer = null;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      delete window[callback];
+      script.remove();
+    };
+
+    window[callback] = (data) => {
+      cleanup();
+      resolve(data);
+    };
+
+    const script = document.createElement("script");
+    script.src = `${APPS_SCRIPT_URL}?action=read&userId=${encodeURIComponent(userId)}&callback=${callback}`;
+    script.onerror = () => {
+      cleanup();
+      reject(new Error("script-load-failed"));
+    };
+
+    timer = setTimeout(() => {
+      cleanup();
+      reject(new Error("timeout"));
+    }, READ_TIMEOUT_MS);
+
+    document.body.appendChild(script);
+  });
+}
+
+export function pullUser(user, { onStatus, onData, onError } = {}) {
+  const status = onStatus || (() => {});
+
   if (!hasUrl()) {
-    setStatus("Local");
+    status("Local only");
+    onData?.(null);
     return;
   }
 
-  setStatus("Loading…");
-  const callback = `daily_${Date.now()}`;
+  status("Loading from cloud…");
 
-  window[callback] = (data) => {
-    try {
-      if (!data.ok) throw new Error(data.error || "Sync failed");
-      onData(data);
-      setStatus("Synced");
-      setTimeout(() => setStatus("Local"), 1500);
-    } catch {
-      setStatus("Error");
-    } finally {
-      delete window[callback];
-      script.remove();
-    }
-  };
+  readFromServer_(user.id)
+    .then((data) => {
+      if (!data.ok) {
+        status("Cloud error");
+        onError?.(data.error?.message || "unknown-error");
+        onData?.(null);
+        return;
+      }
 
-  const script = document.createElement("script");
-  script.src = `${APPS_SCRIPT_URL}?action=read&userId=${encodeURIComponent(user.id)}&callback=${callback}`;
-  script.onerror = () => {
-    delete window[callback];
-    script.remove();
-    setStatus("Error");
-  };
-  document.body.appendChild(script);
+      onData?.(data);
+    })
+    .catch(() => {
+      status("Offline — showing local data");
+      onError?.("network-error");
+      onData?.(null);
+    });
 }
