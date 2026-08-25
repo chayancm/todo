@@ -316,6 +316,98 @@ h1 {
   opacity: 0.4;
 }
 
+/* Stops a touch-drag from scrolling the page underneath the list. */
+#taskList.reordering {
+  touch-action: none;
+}
+
+.task.failed {
+  border-color: #e6cdc8;
+  background: #fdf6f4;
+}
+
+.task.overdue {
+  border-color: #e3d3b8;
+  background: #fdfaf3;
+}
+
+.failed-flag {
+  color: #9b4d45;
+  font-weight: 700;
+}
+
+.due {
+  color: #6d665a;
+  font-weight: 650;
+}
+
+.due.overdue {
+  color: #9b4d45;
+}
+
+.task .fail-task {
+  border: 1px solid var(--border);
+  background: #fff;
+  color: #8b8478;
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 7px 10px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.task .fail-task:hover {
+  color: #9b4d45;
+  border-color: #e0c3bd;
+  background: #fbf1ef;
+}
+
+.failed-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.failed-control .failed-flag {
+  background: #f3ddd9;
+  color: #8c443c;
+  border-radius: 999px;
+  padding: 4px 9px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+.reset-task {
+  border: 1px solid #e0c3bd;
+  background: #fff;
+  color: #8c443c;
+  border-radius: 999px;
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.reset-task:hover {
+  background: #fbf1ef;
+}
+
+.failed-badge {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #e4b7b0;
+  font-size: 11px;
+  font-weight: 700;
+}
+
 .drag-handle {
   color: var(--muted);
   cursor: grab;
@@ -541,6 +633,12 @@ h1 {
 .task.done .task-title {
   text-decoration: line-through;
   color: #aaa49b;
+}
+
+.task.failed .task-title {
+  text-decoration: line-through;
+  text-decoration-color: #c98d84;
+  color: #97847f;
 }
 
 .delete-task {
@@ -840,6 +938,26 @@ h1 {
   border-radius: 99px;
 }
 
+/* A long bar in the failures panel is bad news, not an achievement. */
+.bar-fill.bad {
+  background: #b5726a;
+}
+
+.panel-header.sub {
+  margin: 18px 0 10px;
+}
+
+.panel-header.sub h3 {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.schedule-help.bad {
+  color: #9b4d45;
+}
+
 .pattern {
   background: #f7f4ee;
   border-radius: 11px;
@@ -975,6 +1093,46 @@ h1 {
   background: transparent;
   font-size: 22px;
   cursor: pointer;
+}
+
+/* Sits above the archive sheet, which can be the thing you delete from. */
+#confirmSheet {
+  z-index: 60;
+  place-items: center;
+}
+
+.confirm-card {
+  width: min(400px, 100%);
+  padding: 22px;
+}
+
+.confirm-card h2 {
+  margin: 0 0 8px;
+  font-size: 19px;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.confirm-actions button {
+  border: 0;
+  border-radius: 10px;
+  padding: 11px 16px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.danger-button {
+  background: #9b4d45;
+  color: #fff;
+}
+
+.danger-button:hover {
+  background: #86413a;
 }
 
 .user-row {

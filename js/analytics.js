@@ -1,11 +1,74 @@
 import { offsetKey, keyFromDate, todayKey, dateFromKey, percentage } from "./utils.js";
-import { tasksForDate, peekDay, isDone, completedAtOf, recurringTasks } from "./task.js";
+import { tasksForDate, peekDay, isDone, isFailed, completedAtOf, recurringTasks, activeTasks } from "./task.js";
 
 function dayStats(user, key) {
   const tasks = tasksForDate(user, key);
   const day = peekDay(user, key);
   const done = tasks.filter((t) => isDone(day[t.id])).length;
-  return { total: tasks.length, done };
+  const failed = tasks.filter((t) => isFailed(day[t.id])).length;
+  return { total: tasks.length, done, failed };
+}
+
+/*
+ * A failure is a deliberate "I'm not doing this", which is a different signal
+ * from a task that just sat there untouched. Counting them separately is the
+ * point of the button.
+ */
+export function failureRange(user, fromOffset, toOffset) {
+  let failed = 0;
+  let total = 0;
+
+  for (let i = fromOffset; i <= toOffset; i++) {
+    const s = dayStats(user, offsetKey(-i));
+    failed += s.failed;
+    total += s.total;
+  }
+
+  return { failed, total, rate: percentage(failed, total) };
+}
+
+export function failureLeaders(user, lookbackDays = 30, limit = 6) {
+  const tasks = activeTasks(user);
+
+  return tasks
+    .map((task) => {
+      let failed = 0;
+      let scheduled = 0;
+      let lastFailed = null;
+
+      for (let i = 0; i < lookbackDays; i++) {
+        const key = offsetKey(-i);
+        if (!tasksForDate(user, key).some((t) => t.id === task.id)) continue;
+
+        scheduled++;
+
+        if (isFailed(peekDay(user, key)[task.id])) {
+          failed++;
+          if (!lastFailed) lastFailed = key;
+        }
+      }
+
+      return { task, failed, scheduled, rate: percentage(failed, scheduled), lastFailed };
+    })
+    .filter((row) => row.failed > 0)
+    .sort((a, b) => b.failed - a.failed || b.rate - a.rate)
+    .slice(0, limit);
+}
+
+/* Failures bucketed by weekday, to show when you tend to give up. */
+export function failuresByWeekday(user, lookbackDays = 84) {
+  const labels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const buckets = labels.map((label) => ({ label, failed: 0, total: 0 }));
+
+  for (let i = 0; i < lookbackDays; i++) {
+    const key = offsetKey(-i);
+    const s = dayStats(user, key);
+    const bucket = buckets[dateFromKey(key).getDay()];
+    bucket.total += s.total;
+    bucket.failed += s.failed;
+  }
+
+  return buckets.map((b) => ({ label: b.label, total: b.total, rate: percentage(b.failed, b.total) }));
 }
 
 export function rangeRate(user, fromOffset, toOffset) {

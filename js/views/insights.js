@@ -4,6 +4,7 @@ import { currentStreak, longestStreak, streakHistory } from "../streak.js";
 import {
   rangeRate, weekdayStats, monthlyTrend, rollingAverage, perfectDaysCount,
   timeOfDayStats, averageCompletionHour, taskConsistency, staleTasks, categoryStats,
+  failureRange, failureLeaders, failuresByWeekday,
 } from "../analytics.js";
 
 const set = (id, value) => {
@@ -16,11 +17,16 @@ const fill = (id, html) => {
   if (el) el.innerHTML = html;
 };
 
-function bars(rows) {
+/*
+ * `variant` exists so failure bars don't read as achievement: a long bar in
+ * the failures panel is bad news and shouldn't be the same colour as a long
+ * bar in the completion panels.
+ */
+function bars(rows, variant = "") {
   if (!rows.length) return `<p class="muted-note">Not enough data yet.</p>`;
 
   return rows.map(r =>
-    `<div class="performance-row"><span>${escapeHTML(r.label)}</span><div class="bar"><div class="bar-fill" style="width:${r.rate}%"></div></div><span>${r.rate}%</span></div>`
+    `<div class="performance-row"><span>${escapeHTML(r.label)}</span><div class="bar"><div class="bar-fill ${variant}" style="width:${r.rate}%"></div></div><span>${r.rate}%</span></div>`
   ).join("");
 }
 
@@ -133,6 +139,27 @@ export function renderInsights(user, hooks = {}) {
     }
   }
 
+  // Failures
+  const failWeek = failureRange(user, 0, 6);
+  const failMonth = failureRange(user, 0, 29);
+
+  set("failedWeek", failWeek.failed);
+  set("failureRate", `${failMonth.rate}%`);
+
+  const leaders = failureLeaders(user);
+
+  fill("failureLeaders", leaders.length
+    ? leaders.map(l => `<div class="stale-row">
+        <span>${escapeHTML(l.task.title)}</span>
+        <span class="muted-note">${l.failed} of ${l.scheduled} days · ${l.rate}%</span>
+        <span class="muted-note">last ${formatDate(l.lastFailed, { month: "short", day: "numeric" })}</span>
+      </div>`).join("")
+    : `<p class="muted-note">Nothing marked failed in the last 30 days.</p>`);
+
+  fill("failureWeekday", failMonth.failed
+    ? `<div class="panel-header sub"><h3>By weekday</h3><span>Last 12 weeks</span></div>${bars(failuresByWeekday(user).filter(w => w.total > 0), "bad")}`
+    : "");
+
   // Streak history
   const streaks = streakHistory(user);
   fill("streakHistory", streaks.length
@@ -157,13 +184,21 @@ export function renderInsights(user, hooks = {}) {
     btn.onclick = () => hooks.archiveTask?.(btn.dataset.archive);
   });
 
-  fill("patterns", buildPatterns(user, { week, prevWeek, dates, recurring, trend, stale, cats }).map(p =>
+  fill("patterns", buildPatterns(user, { week, prevWeek, dates, recurring, trend, stale, cats, failWeek, leaders }).map(p =>
     `<div class="pattern">• ${escapeHTML(p)}</div>`
   ).join(""));
 }
 
-function buildPatterns(user, { week, prevWeek, dates, recurring, trend, stale, cats }) {
+function buildPatterns(user, { week, prevWeek, dates, recurring, trend, stale, cats, failWeek, leaders }) {
   const patterns = [];
+
+  if (failWeek?.failed) {
+    patterns.push(`You marked ${failWeek.failed} task${failWeek.failed === 1 ? "" : "s"} failed this week.`);
+
+    if (leaders?.length && leaders[0].failed >= 3) {
+      patterns.push(`${leaders[0].task.title} is the one you give up on most — ${leaders[0].failed} times in 30 days.`);
+    }
+  }
 
   if (week.total) patterns.push(`Your completion rate over the last 7 days is ${week.rate}%.`);
 

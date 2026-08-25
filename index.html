@@ -62,6 +62,7 @@
           <div>
             <p id="progressLabel">Today's progress</p>
             <div class="progress-count"><span id="doneCount">0</span><small>/</small><span id="taskCount">0</span></div>
+            <span class="failed-badge hidden" id="failedCount">0 failed</span>
           </div>
           <div class="progress-ring" id="progressRing"><span id="progressPercent">0%</span></div>
         </div>
@@ -80,7 +81,8 @@
             <option value="Health"></option>
             <option value="Work"></option>
             <option value="Study"></option>
-            <option value="Home"></option>
+            <option value="Fitness"></option>
+            <option value="Learning"></option>
             <option value="Personal"></option>
           </datalist>
 
@@ -115,6 +117,14 @@
             <p class="schedule-help">One-time tasks can't be set in the past.</p>
           </div>
 
+          <div class="schedule-options" id="deadlineFields">
+            <div class="field">
+              <label for="deadlineInput">Deadline <span>optional</span></label>
+              <input id="deadlineInput" type="text" maxlength="12" inputmode="text" autocomplete="off" placeholder="9pm, 21:00 or 4h">
+            </div>
+            <p class="schedule-help" id="deadlineHelp">Type a time or how long you're giving it. Repeats with the task.</p>
+          </div>
+
           <div class="form-actions">
             <button type="submit">Add task</button>
             <button class="secondary" id="cancelTask" type="button">Cancel</button>
@@ -138,6 +148,14 @@
           <div class="stat"><span>Perfect days (30d)</span><strong id="perfectDays">0</strong></div>
           <div class="stat"><span>vs last week</span><strong id="weekDelta">—</strong></div>
           <div class="stat"><span>Avg finish time</span><strong id="avgFinishTime">—</strong></div>
+          <div class="stat"><span>Failed (7d)</span><strong id="failedWeek">0</strong></div>
+          <div class="stat"><span>Failure rate (30d)</span><strong id="failureRate">0%</strong></div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><h2>Failures</h2><span>Last 30 days</span></div>
+          <div id="failureLeaders"></div>
+          <div id="failureWeekday"></div>
         </div>
         <div class="panel">
           <div class="panel-header"><h2>Task performance</h2><span>Last 7 days</span></div>
@@ -247,6 +265,17 @@
     <div class="modal-card">
       <div class="panel-header"><h2>Archived tasks</h2><button id="closeArchiveSheet" class="icon-button">×</button></div>
       <div id="archiveList"></div>
+    </div>
+  </div>
+
+  <div id="confirmSheet" class="modal hidden" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal-card confirm-card">
+      <h2 id="confirmTitle">Are you sure?</h2>
+      <p class="muted" id="confirmBody"></p>
+      <div class="confirm-actions">
+        <button class="secondary" id="confirmCancel" type="button">Cancel</button>
+        <button class="danger-button" id="confirmOk" type="button">Delete</button>
+      </div>
     </div>
   </div>
 

@@ -3,7 +3,11 @@ import { saveCurrentUser } from "./storage.js";
 import { markChanged, isAheadOfServer } from "./state.js";
 import { initUser, setupUserUI } from "./user.js";
 import { formatDate, todayKey, formatRelativeTime, escapeHTML } from "./utils.js";
-import { pruneEmptyDays, archivedTasks, newTaskId, scheduleLabel } from "./task.js";
+import {
+  pruneEmptyDays, archivedTasks, newTaskId, scheduleLabel, ensureOrders,
+  touchTask, parseDeadline, describeDeadline,
+} from "./task.js";
+import { mergeTasks, mergeDays, purgeTombstones } from "./merge.js";
 import { renderDay } from "./views/day.js";
 import { renderHistory } from "./views/history.js";
 import { renderInsights } from "./views/insights.js";
@@ -95,6 +99,47 @@ function showUndoToast() {
   }, 6000);
 }
 
+/*
+ * Promise-based confirm sheet. window.confirm() is blocking, unstyled and
+ * suppressible in some mobile browsers, which is no good for the one action
+ * in the app that throws away history.
+ */
+function confirmAction({ title, body, okLabel = "Delete" }) {
+  return new Promise((resolve) => {
+    const sheet = document.getElementById("confirmSheet");
+    const ok = document.getElementById("confirmOk");
+    const cancel = document.getElementById("confirmCancel");
+
+    document.getElementById("confirmTitle").textContent = title;
+    document.getElementById("confirmBody").textContent = body;
+    ok.textContent = okLabel;
+
+    const close = (answer) => {
+      sheet.classList.add("hidden");
+      ok.onclick = null;
+      cancel.onclick = null;
+      sheet.onclick = null;
+      document.removeEventListener("keydown", onKey);
+      resolve(answer);
+    };
+
+    const onKey = (e) => {
+      if (e.key === "Escape") close(false);
+    };
+
+    ok.onclick = () => close(true);
+    cancel.onclick = () => close(false);
+    sheet.onclick = (e) => {
+      if (e.target === sheet) close(false);
+    };
+
+    document.addEventListener("keydown", onKey);
+
+    sheet.classList.remove("hidden");
+    cancel.focus();
+  });
+}
+
 function showApp() {
   document.getElementById("profileGate").classList.add("hidden");
   document.getElementById("app").classList.remove("hidden");
@@ -112,14 +157,46 @@ function save() {
   syncTimer = setTimeout(pushToServer, 900);
 }
 
+/*
+ * Tracked so a pull that lands mid-push can't adopt server data that the
+ * in-flight push is about to make stale.
+ */
+let pushInFlight = false;
+
+/*
+ * The push used to finish with `user.syncedAt = user.updatedAt`, reading
+ * updatedAt fresh at that moment. Any edit made while the request was in
+ * flight had already bumped updatedAt, so those edits got stamped as synced
+ * without ever reaching the server. isAheadOfServer() then said "in sync",
+ * the next pull adopted the older server copy, and the new task vanished.
+ *
+ * Snapshotting updatedAt before the request and only trusting it if nothing
+ * changed in the meantime fixes that; anything that did change re-queues.
+ */
 function pushToServer() {
+  if (pushInFlight) return;
+
+  const snapshot = user.updatedAt;
+  pushInFlight = true;
+
   pushUser(user, {
     onStatus: status,
     onDone: ({ verified }) => {
-      if (verified) {
-        user.syncedAt = user.updatedAt;
+      pushInFlight = false;
+
+      const changedDuringPush = user.updatedAt !== snapshot;
+
+      if (verified && !changedDuringPush) {
+        user.syncedAt = snapshot;
         saveCurrentUser(user);
         updateSyncMeta();
+        return;
+      }
+
+      if (changedDuringPush) {
+        status("More local changes — sending to cloud…");
+        clearTimeout(syncTimer);
+        syncTimer = setTimeout(pushToServer, 600);
       }
     },
   });
@@ -135,27 +212,57 @@ function pushToServer() {
 function reconcile(data) {
   if (!data) return;
 
+  if (pushInFlight) {
+    status("Local changes pending — sending to cloud…");
+    return;
+  }
+
   if (!data.found) {
     status("New to cloud — sending local data…");
     pushToServer();
     return;
   }
 
-  if (isAheadOfServer(user)) {
-    status("Local changes pending — sending to cloud…");
+  /*
+   * Merge, never adopt. "Whoever synced last wins the account" is what let a
+   * second device that was a few days behind wipe out everything created on
+   * the first. Conflicts are now resolved per task and per day entry, so the
+   * worst a stale device can do is lose an argument about a row it knows.
+   */
+  const wasAhead = isAheadOfServer(user); // captured before syncedAt is rewritten
+  const before = JSON.stringify({ t: user.tasks, d: user.days });
+
+  user.tasks = purgeTombstones(mergeTasks(user.tasks, data.tasks || []));
+  user.days = mergeDays(user.days, data.days || {});
+
+  ensureOrders(user);
+  pruneEmptyDays(user);
+
+  const localDiffers = JSON.stringify({ t: user.tasks, d: user.days }) !== before;
+
+  user.syncedAt = data.updatedAt || new Date().toISOString();
+  saveCurrentUser(user);
+
+  updateSyncMeta();
+  renderAll();
+
+  /*
+   * The merge can produce something neither side had — local rows the server
+   * has never seen, plus whatever it just sent us. If so this device is now
+   * the most complete copy and owes the server a push.
+   */
+  const serverIds = new Set((data.tasks || []).map((t) => t.id));
+  const hasUnsentRows = user.tasks.some((t) => !serverIds.has(t.id));
+
+  if (wasAhead || (localDiffers && hasUnsentRows)) {
+    markChanged(user);
+    saveCurrentUser(user);
+    status("Merging local changes into cloud…");
     pushToServer();
     return;
   }
 
-  user.tasks = data.tasks || [];
-  user.days = data.days || {};
-  pruneEmptyDays(user);
-  user.syncedAt = data.updatedAt || new Date().toISOString();
-  saveCurrentUser(user);
-
   status("Synced");
-  updateSyncMeta();
-  renderAll();
 }
 
 function renderAll() {
@@ -176,7 +283,7 @@ function renderAll() {
   document.getElementById("streak").textContent = currentStreak(user);
   document.getElementById("archiveCount").textContent = archivedTasks(user).length;
 
-  if (activeTab === "today") renderDay(user, viewedDate, { save, deleteTask, archiveTask });
+  if (activeTab === "today") renderDay(user, viewedDate, { save, deleteTask, archiveTask, toast });
   if (activeTab === "history") renderHistory(user, openDate);
   if (activeTab === "insights") renderInsights(user, { archiveTask });
 }
@@ -187,6 +294,7 @@ function archiveTask(id) {
 
   task.active = false;
   task.archivedAt = new Date().toISOString();
+  touchTask(task);
 
   save();
   renderAll();
@@ -194,6 +302,7 @@ function archiveTask(id) {
   pushUndo("Task archived", () => {
     task.active = true;
     delete task.archivedAt;
+    touchTask(task);
     save();
     renderAll();
   });
@@ -205,6 +314,7 @@ function restoreTask(id) {
 
   task.active = true;
   delete task.archivedAt;
+  touchTask(task);
 
   save();
   renderAll();
@@ -212,33 +322,39 @@ function restoreTask(id) {
   toast("Task restored");
 }
 
-function deleteTask(id) {
-  const index = user.tasks.findIndex((t) => t.id === id);
-  if (index === -1) return;
+async function deleteTask(id) {
+  const task = user.tasks.find((t) => t.id === id);
+  if (!task) return;
 
-  const [removedTask] = user.tasks.splice(index, 1);
-  const removedDays = {};
+  const historyCount = Object.values(user.days).filter((day) => id in day).length;
 
-  Object.keys(user.days).forEach((date) => {
-    if (id in user.days[date]) {
-      removedDays[date] = user.days[date][id];
-      delete user.days[date][id];
-      if (!Object.keys(user.days[date]).length) delete user.days[date];
-    }
+  const confirmed = await confirmAction({
+    title: `Delete "${task.title}"?`,
+    body: historyCount
+      ? `It disappears from every day, including the ${historyCount} day${historyCount === 1 ? "" : "s"} it already has history on, and from your other devices. Archiving keeps it out of your list without hiding the history.`
+      : "It disappears from your list and from your other devices. Archiving keeps it instead.",
+    okLabel: "Delete task",
   });
+
+  if (!confirmed) return;
+
+  /*
+   * Deletion is a tombstone, not a splice. Dropping the row outright means
+   * every other device sees only an absence, which is indistinguishable from
+   * "never heard of it" — so it would helpfully sync the task back. The
+   * tombstone is what makes the delete stick, and it's dropped for real after
+   * 90 days by purgeTombstones().
+   */
+  task.deletedAt = new Date().toISOString();
+  touchTask(task);
 
   save();
   renderAll();
   renderArchive();
 
   pushUndo("Task deleted", () => {
-    user.tasks.splice(index, 0, removedTask);
-
-    Object.entries(removedDays).forEach(([date, value]) => {
-      if (!user.days[date]) user.days[date] = {};
-      user.days[date][id] = value;
-    });
-
+    delete task.deletedAt;
+    touchTask(task);
     save();
     renderAll();
     renderArchive();
@@ -321,8 +437,16 @@ function prepareUser() {
   ensureSyncFields(user);
 
   // Clears the "false" entries older builds wrote for every task on every
-  // date they rendered. Absent already means not done.
-  if (pruneEmptyDays(user)) {
+  // date they rendered. Absent already means not done. ensureOrders gives
+  // every task a distinct order so drag-to-reorder has something stable to
+  // permute — previously most tasks had no order at all.
+  const before = user.tasks.length;
+  user.tasks = purgeTombstones(user.tasks);
+
+  const cleaned = pruneEmptyDays(user);
+  const ordered = ensureOrders(user);
+
+  if (cleaned || ordered || user.tasks.length !== before) {
     markChanged(user);
     saveCurrentUser(user);
   }
@@ -348,6 +472,21 @@ function addTask(e) {
   const category = document.getElementById("taskCategory").value.trim() || null;
   const mode = document.querySelector("[name=scheduleMode]:checked").value;
 
+  /*
+   * One-time tasks already have a date and a time; that time is the deadline.
+   * Only repeating tasks need one of their own.
+   */
+  const deadlineText = mode === "scheduled"
+    ? ""
+    : document.getElementById("deadlineInput").value.trim();
+
+  const dueTime = deadlineText ? parseDeadline(deadlineText) : null;
+
+  if (deadlineText && !dueTime) {
+    toast("Try a time like 9pm or 21:00, or a length like 4h");
+    return;
+  }
+
   const base = {
     id: newTaskId(),
     title,
@@ -355,6 +494,9 @@ function addTask(e) {
     active: true,
     scheduledDate: null,
     scheduledTime: null,
+    dueTime,
+    order: user.tasks.length,
+    updatedAt: new Date().toISOString(),
     createdAt: new Date().toISOString(),
   };
 
@@ -405,6 +547,10 @@ function applyScheduleMode() {
     if (!dateField.value) dateField.value = todayKey();
     dateField.min = todayKey();
   }
+
+  // A one-time task's own time is already its deadline, so it doesn't get a
+  // second one that could disagree with it.
+  document.getElementById("deadlineFields").classList.toggle("hidden", mode === "scheduled");
 }
 
 function closeAddForm() {
@@ -439,6 +585,28 @@ function initEvents() {
   document.getElementById("addForm").onsubmit = addTask;
 
   document.querySelectorAll("[name=scheduleMode]").forEach((r) => (r.onchange = applyScheduleMode));
+
+  // "4h" is only useful if you can see it means 9pm before you commit to it.
+  const deadlineInput = document.getElementById("deadlineInput");
+  const deadlineHelp = document.getElementById("deadlineHelp");
+
+  deadlineInput.oninput = () => {
+    const text = deadlineInput.value.trim();
+
+    if (!text) {
+      deadlineHelp.textContent = "Type a time or how long you're giving it. Repeats with the task.";
+      deadlineHelp.classList.remove("bad");
+      return;
+    }
+
+    const parsed = parseDeadline(text);
+
+    deadlineHelp.textContent = parsed
+      ? `Deadline ${describeDeadline(parsed)}, every day this task runs.`
+      : "Not a time. Try 9pm, 21:00, 4h or 90m.";
+
+    deadlineHelp.classList.toggle("bad", !parsed);
+  };
 
   document.getElementById("backToday").onclick = () => openDate(todayKey());
 

@@ -2,17 +2,20 @@
  * Put the deployed Apps Script /exec URL here.
  */
 export const APPS_SCRIPT_URL =
-  "https://script.google.com/macros/s/AKfycbwqcIyECzjB_fRvTtyUKXNH4nvoHKuf7K28M911tFpst-2OLIQy0Miq7knbfRrszK5QBA/exec";
+  "https://script.google.com/macros/s/AKfycbwaMqWrIIJY8NyHgQaF0y_--crwiYbS7V7nqCaFEiRvPohMLPn76u44XeQ26Mm4n6kNzQ/exec";
 
 function hasUrl() {
   return APPS_SCRIPT_URL && !APPS_SCRIPT_URL.includes("PASTE_YOUR");
 }
 
-function countDays(days) {
-  return Object.values(days || {}).reduce(
-    (sum, tasksForDay) => sum + Object.keys(tasksForDay || {}).length,
-    0,
-  );
+function dayKeys(days) {
+  const keys = [];
+
+  Object.keys(days || {}).forEach((date) => {
+    Object.keys(days[date] || {}).forEach((taskId) => keys.push(`${date}|${taskId}`));
+  });
+
+  return keys;
 }
 
 /*
@@ -37,8 +40,14 @@ export function pushUser(user, { onStatus, onDone, onError } = {}) {
 
   status("Sending to cloud…");
 
-  const tasksSent = user.tasks.length;
-  const daysSent = countDays(user.days);
+  /*
+   * Verification checks that everything we sent came back, not that the
+   * totals match. The server merges rather than overwrites, so it can quite
+   * legitimately hold more than this device sent — rows another device
+   * added. Comparing counts would read that as a failed sync forever.
+   */
+  const taskIdsSent = user.tasks.map((t) => t.id);
+  const dayKeysSent = dayKeys(user.days);
 
   fetch(APPS_SCRIPT_URL, {
     method: "POST",
@@ -66,8 +75,12 @@ export function pushUser(user, { onStatus, onDone, onError } = {}) {
             return;
           }
 
+          const serverTaskIds = new Set((data.tasks || []).map((t) => t.id));
+          const serverDayKeys = new Set(dayKeys(data.days));
+
           const verified =
-            data.tasks.length === tasksSent && countDays(data.days) === daysSent;
+            taskIdsSent.every((id) => serverTaskIds.has(id)) &&
+            dayKeysSent.every((key) => serverDayKeys.has(key));
 
           if (verified) {
             status("Synced");

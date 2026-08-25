@@ -32,11 +32,12 @@ function setup() {
   ensureSheet_(ss, TASKS_SHEET, [
     "UserID","TaskID","Title","Active","ScheduleType",
     "ScheduledDate","ScheduledTime","CreatedAt",
-    "Category","Weekdays","SortOrder","ArchivedAt"
+    "Category","Weekdays","SortOrder","ArchivedAt",
+    "DueTime","DeletedAt","UpdatedAt"
   ]);
 
   ensureSheet_(ss, DAYS_SHEET, [
-    "UserID","Date","TaskID","Completed","CompletedAt"
+    "UserID","Date","TaskID","Completed","CompletedAt","Status"
   ]);
 }
 
@@ -153,13 +154,17 @@ function saveUser_(body) {
     t.category || "",
     Array.isArray(t.weekdays) ? t.weekdays.join(",") : "",
     typeof t.order === "number" ? t.order : "",
-    t.archivedAt || ""
+    t.archivedAt || "",
+    t.dueTime || "",
+    t.deletedAt || "",
+    t.updatedAt || t.createdAt || ""
   ]);
 
   /*
-   * A completion is stored as a boolean plus an optional timestamp. Keeping
-   * the timestamp in its own text column means Sheets can't reinterpret the
-   * boolean column, and old rows without a time still read back correctly.
+   * A day entry is stored as a boolean, an optional timestamp and an explicit
+   * status. Keeping the timestamp in its own text column means Sheets can't
+   * reinterpret the boolean column, and old rows without a status still read
+   * back correctly because a blank status with Completed=TRUE means "done".
    */
   const dayRows = [];
   Object.keys(body.days || {}).forEach(date => {
@@ -167,18 +172,41 @@ function saveUser_(body) {
       const value = body.days[date][taskId];
       if (!value) return;
 
+      const parsed = parseDayValue_(value);
+
       dayRows.push([
         userId,
         date,
         String(taskId),
-        true,
-        typeof value === "string" ? value : ""
+        parsed.status === "done",
+        parsed.at,
+        parsed.status
       ]);
     });
   });
 
-  replaceRowsForUser_(tasksSheet, userId, 0, taskRows);
-  replaceRowsForUser_(daysSheet, userId, 0, dayRows);
+  /*
+   * Merged, never replaced. A device that has been offline for a week pushes
+   * a payload that simply doesn't mention anything created elsewhere since;
+   * overwriting the user's rows with it deleted all of that. Merging by key
+   * means an old payload can at worst lose an argument about a row it does
+   * know, and can never remove one it has never heard of.
+   */
+  mergeRowsForUser_(
+    tasksSheet,
+    userId,
+    function (r) { return String(r[1]); },
+    function (r) { return rowStamp_(r[14]) || rowStamp_(r[7]); },
+    taskRows
+  );
+
+  mergeRowsForUser_(
+    daysSheet,
+    userId,
+    function (r) { return normalizeDate_(r[1]) + "|" + String(r[2]); },
+    function (r) { return rowStamp_(r[4]); },
+    dayRows
+  );
 
   return {
     tasksCount: taskRows.length,
@@ -265,7 +293,10 @@ function readUser_(userId) {
         ? null
         : String(r[9]).split(",").filter(String).map(Number),
       order: r[10] === "" || r[10] === undefined || r[10] === null ? undefined : Number(r[10]),
-      archivedAt: r[11] ? String(r[11]) : undefined
+      archivedAt: r[11] ? String(r[11]) : undefined,
+      dueTime: r[12] ? normalizeTime_(r[12]) : null,
+      deletedAt: r[13] ? normalizeTimestamp_(r[13]) : undefined,
+      updatedAt: r[14] ? normalizeTimestamp_(r[14]) : undefined
     }));
 
   const completionMap = {};
@@ -277,7 +308,11 @@ function readUser_(userId) {
       const date = normalizeDate_(r[1]);
 
       const done = r[3] === true || String(r[3]).toUpperCase() === "TRUE";
-      if (!done) return;
+
+      // Rows written before the Status column existed have a blank status,
+      // so fall back to the boolean for them.
+      const status = String(r[5] || (done ? "done" : "")).toLowerCase();
+      if (!status) return;
 
       if (!completionMap[date]) {
         completionMap[date] = {};
@@ -286,7 +321,16 @@ function readUser_(userId) {
       // Prefer the recorded timestamp so time-of-day analytics survive a
       // round trip; fall back to a plain true for rows saved before it.
       const at = r[4] ? normalizeTimestamp_(r[4]) : "";
-      completionMap[date][String(r[2])] = at || true;
+
+      if (status === "done") {
+        completionMap[date][String(r[2])] = at || true;
+        return;
+      }
+
+      // An "open" row is a stamped clear, not an absence — it has to travel
+      // so another device's stale tick doesn't win the merge.
+      completionMap[date][String(r[2])] =
+        status + "@" + (at || new Date().toISOString());
     });
 
   const lastSeen = user[3]
@@ -309,11 +353,40 @@ function readUser_(userId) {
 }
 
 /*
- * Replaces every row belonging to userId with newRows in a single
- * read + rewrite pass, instead of deleting rows one at a time (which
- * is O(n^2) and reshuffles the sheet on every delete).
+ * "failed@<iso>" / "open@<iso>" / "<iso>" / true  →  { status, at }
  */
-function replaceRowsForUser_(sheet, userId, userColumnIndex, newRows) {
+function parseDayValue_(value) {
+  if (typeof value !== "string") return { status: "done", at: "" };
+
+  if (value.indexOf("failed@") === 0) {
+    return { status: "failed", at: value.slice(7) };
+  }
+
+  if (value.indexOf("open@") === 0) {
+    return { status: "open", at: value.slice(5) };
+  }
+
+  return { status: "done", at: value };
+}
+
+function rowStamp_(value) {
+  if (!value && value !== 0) return 0;
+  if (value instanceof Date) return value.getTime();
+
+  const at = new Date(String(value)).getTime();
+  return isNaN(at) ? 0 : at;
+}
+
+/*
+ * Merges newRows into the rows this user already has, keyed by keyOf() and
+ * resolved by stampOf() — the later write wins, ties go to the incoming row.
+ * Rows belonging to other users, and rows of this user that newRows says
+ * nothing about, are carried through untouched.
+ *
+ * Deletions travel as tombstone rows (DeletedAt set), so nothing is ever
+ * removed from the sheet by a sync. The sheet is the durable record.
+ */
+function mergeRowsForUser_(sheet, userId, keyOf, stampOf, newRows) {
   userId = normalizeUserName_(userId);
 
   const lastRow = sheet.getLastRow();
@@ -324,19 +397,48 @@ function replaceRowsForUser_(sheet, userId, userColumnIndex, newRows) {
     ? sheet.getRange(2, 1, lastRow - 1, lastCol).getValues()
     : [];
 
-  const keptRows = existing.filter(
-    r => normalizeUserName_(r[userColumnIndex]) !== userId
-  );
+  const otherUsers = [];
+  const mine = {};
+  const order = [];
+
+  existing.forEach(function (r) {
+    if (normalizeUserName_(r[0]) !== userId) {
+      otherUsers.push(r);
+      return;
+    }
+
+    const key = keyOf(r);
+
+    // A duplicate key can only be leftover damage from an earlier write; keep
+    // whichever copy is newer rather than letting both survive.
+    if (!(key in mine)) order.push(key);
+    else if (stampOf(r) < stampOf(mine[key])) return;
+
+    mine[key] = r;
+  });
+
+  newRows.forEach(function (row) {
+    const key = keyOf(row);
+
+    if (!(key in mine)) {
+      order.push(key);
+      mine[key] = row;
+      return;
+    }
+
+    if (stampOf(row) >= stampOf(mine[key])) mine[key] = row;
+  });
 
   // Every row handed to setValues must be exactly lastCol wide, which won't
   // hold if the sheet has extra columns beyond the schema.
-  const pad = row => {
+  const pad = function (row) {
     const copy = row.slice(0, lastCol);
     while (copy.length < lastCol) copy.push("");
     return copy;
   };
 
-  const allRows = keptRows.map(pad).concat(newRows.map(pad));
+  const merged = order.map(function (key) { return mine[key]; });
+  const allRows = otherUsers.map(pad).concat(merged.map(pad));
 
   sheet.clearContents();
   sheet.getRange(1, 1, 1, lastCol).setValues(headerRow);

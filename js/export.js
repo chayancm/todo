@@ -1,5 +1,5 @@
 import { todayKey } from "./utils.js";
-import { isDone, completedAtOf } from "./task.js";
+import { statusOf, completedAtOf, failedAtOf } from "./task.js";
 
 function download(filename, mime, contents) {
   const url = URL.createObjectURL(new Blob([contents], { type: mime }));
@@ -35,20 +35,27 @@ export function exportCSV(user) {
   const titles = new Map(user.tasks.map((t) => [t.id, t.title]));
   const categories = new Map(user.tasks.map((t) => [t.id, t.category || ""]));
 
-  const rows = [["Date", "Task", "Category", "Completed", "CompletedAt"]];
+  const deadlines = new Map(
+    user.tasks.map((t) => [t.id, t.dueTime || t.scheduledTime || ""]),
+  );
+
+  const rows = [["Date", "Task", "Category", "Status", "Completed", "RecordedAt", "Deadline"]];
 
   Object.keys(user.days)
     .sort()
     .forEach((date) => {
       Object.entries(user.days[date]).forEach(([taskId, value]) => {
-        const at = completedAtOf(value);
+        const status = statusOf(value);
+        const at = completedAtOf(value) || failedAtOf(value);
 
         rows.push([
           date,
           titles.get(taskId) || taskId,
           categories.get(taskId) || "",
-          isDone(value) ? "yes" : "no",
+          status,
+          status === "done" ? "yes" : "no",
           at && !Number.isNaN(at.getTime()) ? at.toISOString() : "",
+          deadlines.get(taskId) || "",
         ]);
       });
     });
